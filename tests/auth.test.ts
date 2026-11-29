@@ -305,6 +305,30 @@ describe("auth router", () => {
     );
   });
 
+  async function callbackFor(role: "SUPER_ADMIN" | null) {
+    stubGoogle({ email: "president@diu.edu.bd", email_verified: true, name: "President" });
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      id: "u1",
+      email: "president@diu.edu.bd",
+      name: "President",
+      role,
+      wingId: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    return callbackWith();
+  }
+
+  it("sends a signed-in admin to the admin dashboard after the OAuth callback", async () => {
+    const response = await callbackFor("SUPER_ADMIN");
+    expect(response.headers.get("location")).toBe("http://localhost:4000/admin");
+  });
+
+  it("keeps a roleless signed-in user on the public home page", async () => {
+    const response = await callbackFor(null);
+    expect(response.headers.get("location")).toBe("http://localhost:4000");
+  });
+
   it("GET /api/auth/me refreshes role and wingId from the User row", async () => {
     const token = signSession({ ...user, role: null, wingId: null }, "secret", new Date());
     vi.mocked(prisma.user.findUnique).mockResolvedValue({

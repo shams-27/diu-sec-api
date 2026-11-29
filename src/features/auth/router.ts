@@ -62,7 +62,8 @@ authRouter.get(
     const login = await googleLogin(code, getGoogleConfig(env), env.authSecret);
 
     res.append("Set-Cookie", serializeCookie(SESSION_COOKIE, login.token, sessionCookieOptions(env.publicSiteUrl)));
-    res.redirect(302, env.publicSiteUrl.replace(/\/+$/, "") || "/");
+    const origin = env.publicSiteUrl.replace(/\/+$/, "");
+    res.redirect(302, login.user.role ? `${origin}/admin` : origin || "/");
   }),
 );
 
