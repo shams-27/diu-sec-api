@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { PrismaClient, Wing } from "@prisma/client";
-import { PDF_SAFE_TEXT_REGEX, RESOURCE_TYPES, SPONSOR_KINDS } from "@diu-sec/contracts";
+import { PDF_SAFE_TEXT_REGEX } from "@diu-sec/contracts";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import QRCode from "qrcode";
 import { prisma } from "../src/shared/db.js";
@@ -41,6 +41,9 @@ const WINGS = [
 ] as const;
 
 const SEEDED_CERT_ID = "DIU-SEC-CERT-A1B2C3";
+
+/** cuid-shaped IDs keep seeded committee rows editable by the admin validators. */
+const demoCommitteeId = (label: string) => `c${label.toLowerCase().replace(/[^a-z0-9]/g, "").padEnd(24, "0").slice(0, 24)}`;
 
 /** shortcut: unsupported seed placeholder glyphs become ?, embedded Unicode fonts are out of scope. */
 function pdfSafe(value: string): string {
@@ -84,12 +87,15 @@ async function saveGeneratedFile(bytes: Uint8Array, name: string): Promise<strin
   return `/uploads/${name}`;
 }
 
-/** shortcut: flat SVG placeholders keep demo images local; real photos can replace them later. */
-async function savePlaceholder(name: string): Promise<string> {
-  const file = `seed-${name}.svg`;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#1d4ed8"/><text x="320" y="195" text-anchor="middle" font-family="sans-serif" font-size="32" fill="#ffffff">${name}</text></svg>`;
-  await saveGeneratedFile(Buffer.from(svg), file);
-  return `/uploads/${file}`;
+/** Local SVG placeholders mirror the reference bytes; EEXIST keeps reruns non-destructive. */
+async function seedImage(name: string, label: string): Promise<string> {
+  const dir = path.join(process.cwd(), "uploads");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" role="img" aria-label="${label}"><rect width="800" height="600" fill="#0f172a"/><text x="400" y="310" fill="#e2e8f0" font-family="sans-serif" font-size="40" text-anchor="middle">${label}</text></svg>`;
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, name), svg, { flag: "wx" }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "EEXIST") throw error;
+  });
+  return `/uploads/${name}`;
 }
 
 export async function runSeed(
@@ -123,6 +129,59 @@ export async function runSeed(
 
   // Default seed: real admin account plus wing structure, no demo content.
   if (!demo) return;
+
+  const current = await prisma.execSession.upsert({
+    where: { year: 2026 },
+    create: { year: 2026, label: "2026 Executive Committee", isCurrent: true },
+    update: {},
+  });
+  const previous = await prisma.execSession.upsert({
+    where: { year: 2025 },
+    create: { year: 2025, label: "2025 Executive Committee", archived: true },
+    update: {},
+  });
+
+  for (const [i, title] of ["President", "General Secretary"].entries()) {
+    const id = demoCommitteeId(`${title}${current.year}${i}`);
+    await prisma.committeeMember.upsert({
+      where: { id },
+      create: {
+        id,
+        sessionId: current.id,
+        name: title === "President" ? "DIU SEC President" : "DIU SEC General Secretary",
+        title,
+        batch: "2022",
+        order: i,
+        socialLinks: { linkedin: "https://www.linkedin.com/" },
+      },
+      update: {},
+    });
+  }
+  for (const [i, entry] of [
+    { name: "Demo Vice President", title: "Vice President", batch: "2023" },
+    { name: "Demo Technical Lead", title: "Technical Lead", batch: "2023" },
+  ].entries()) {
+    const id = demoCommitteeId(`${entry.title}${i}`);
+    await prisma.committeeMember.upsert({
+      where: { id },
+      create: { id, sessionId: current.id, ...entry, order: i + 2 },
+      update: {},
+    });
+  }
+
+  const previousId = demoCommitteeId("formerpresident");
+  await prisma.committeeMember.upsert({
+    where: { id: previousId },
+    create: {
+      id: previousId,
+      sessionId: previous.id,
+      name: "Former President",
+      title: "President",
+      batch: "2021",
+      order: 0,
+    },
+    update: {},
+  });
 
   const memberEmail = "demo.member@diu.edu.bd";
   const member = await prisma.member.upsert({
@@ -262,140 +321,275 @@ export async function runSeed(
     update: { pdfUrl },
   });
 
-  const resourceDemo: Record<(typeof RESOURCE_TYPES)[number], { title: string; url: string; tags: string[] }> = {
-    CP_SHEET: { title: "DIU SEC competitive programming sheet", url: "https://github.com/diu-sec/cp-sheet", tags: ["CP", "problems"] },
-    ROADMAP: { title: "Software engineering fresher roadmap", url: "https://github.com/diu-sec/roadmap", tags: ["freshers", "roadmap"] },
-    GITHUB_REPO: { title: "Club open-source projects", url: "https://github.com/diu-sec", tags: ["open source", "GitHub"] },
-    INTERVIEW_GUIDE: { title: "Internship interview guide", url: "https://github.com/diu-sec/interview-guide", tags: ["internship", "interview"] },
-  };
-  for (const [i, type] of RESOURCE_TYPES.entries()) {
-    const item = resourceDemo[type];
-    await prisma.resource.upsert({
-      where: { id: `demo-resource-${i + 1}` },
-      create: { id: `demo-resource-${i + 1}`, type, title: item.title, url: item.url, tags: item.tags },
-      update: {},
-    });
+  await prisma.notice.upsert({
+    where: { id: "seed-notice-recruitment" },
+    create: {
+      id: "seed-notice-recruitment",
+      title: "DIU SEC recruitment is open",
+      body: "Applications for the 2026 batch are now open at /join.",
+      category: "RECRUITMENT",
+      pinned: true,
+      publishAt: new Date("2026-11-01T00:00:00Z"),
+    },
+    update: {},
+  });
+
+  for (const resource of [
+    {
+      id: "seed-resource-cp-sheet",
+      type: "CP_SHEET" as const,
+      title: "DIU SEC CP problem sheet",
+      url: "https://github.com/diu-sec/cp-sheet",
+      tags: ["cp", "beginner"],
+    },
+    {
+      id: "seed-resource-roadmap",
+      type: "ROADMAP" as const,
+      title: "Freshers' software engineering roadmap",
+      url: "https://github.com/diu-sec/roadmap",
+      tags: ["freshers", "roadmap"],
+    },
+    {
+      id: "seed-resource-github",
+      type: "GITHUB_REPO" as const,
+      title: "Club open-source repositories",
+      url: "https://github.com/diu-sec",
+      tags: ["open-source", "projects"],
+    },
+    {
+      id: "seed-resource-interview",
+      type: "INTERVIEW_GUIDE" as const,
+      title: "Technical interview guide",
+      url: "https://github.com/diu-sec/interview-guide",
+      tags: ["interview", "career"],
+    },
+  ]) {
+    await prisma.resource.upsert({ where: { id: resource.id }, create: resource, update: {} });
   }
 
-  const sponsorDemo: Record<
-    (typeof SPONSOR_KINDS)[number],
-    { name: string; logo: string; websiteUrl: string; tier: string; bio: string }
-  > = {
-    PARTNER: {
-      name: "DIU Career Center",
-      logo: "partner",
-      websiteUrl: "https://www.diu.edu.bd/",
-      tier: "Industry partner",
-      bio: "Career guidance and internship opportunities for DIU students.",
+  for (const sponsor of [
+    {
+      id: "seed-sponsor-partner",
+      kind: "PARTNER" as const,
+      name: "Daffodil Software",
+      websiteUrl: "https://www.daffodilsoft.com/",
+      tier: "Gold",
+      bio: "Industry partner supporting club workshops and project mentoring.",
+      order: 0,
     },
-    SPONSOR: {
-      name: "SEC Alumni Network",
-      logo: "sponsor",
-      websiteUrl: "https://www.diu.edu.bd/",
-      tier: "Alumni sponsor",
-      bio: "Alumni mentors supporting club events and projects.",
+    {
+      id: "seed-sponsor-sponsor",
+      kind: "SPONSOR" as const,
+      name: "DevTools Bangladesh",
+      websiteUrl: "https://example.com/devtools",
+      tier: "Silver",
+      bio: "Sponsors contest prizes and community meetups.",
+      order: 1,
     },
-    FACULTY_ADVISOR: {
-      name: "Department of Software Engineering",
-      logo: "faculty",
-      websiteUrl: "https://www.diu.edu.bd/",
-      tier: "Faculty advisor",
-      bio: "Faculty advisors from the Department of Software Engineering.",
+    {
+      id: "seed-sponsor-advisor",
+      kind: "FACULTY_ADVISOR" as const,
+      name: "Dr. SWE Advisor",
+      websiteUrl: "https://swe.diu.edu.bd/",
+      tier: "Advisor",
+      bio: "Faculty advisor from the Department of Software Engineering (code 35).",
+      order: 2,
     },
-  };
-  for (const [i, kind] of SPONSOR_KINDS.entries()) {
-    const item = sponsorDemo[kind];
-    await prisma.sponsor.upsert({
-      where: { id: `demo-sponsor-${i + 1}` },
+  ]) {
+    const logoUrl = await seedImage(`${sponsor.id}.svg`, sponsor.name);
+    await prisma.sponsor.upsert({ where: { id: sponsor.id }, create: { ...sponsor, logoUrl }, update: {} });
+  }
+
+  for (const album of [
+    {
+      id: "seed-album-orientation",
+      title: "Orientation 2026",
+      category: "ORIENTATION" as const,
+      photos: ["Welcome session", "Lab walkthrough"],
+    },
+    {
+      id: "seed-album-contest",
+      title: "Intra-university CP contest",
+      category: "CONTEST" as const,
+      photos: ["Opening round", "Awards ceremony"],
+    },
+    {
+      id: "seed-album-techfest",
+      title: "Tech fest builds",
+      category: "TECH_FEST" as const,
+      photos: ["Project demo", "Mentoring desk"],
+    },
+  ]) {
+    const coverUrl = await seedImage(`${album.id}-cover.svg`, album.title);
+    await prisma.galleryAlbum.upsert({
+      where: { id: album.id },
+      create: { id: album.id, title: album.title, category: album.category, coverUrl },
+      update: {},
+    });
+    for (const [index, caption] of album.photos.entries()) {
+      const id = `${album.id}-photo-${index}`;
+      const url = await seedImage(`${id}.svg`, caption);
+      await prisma.galleryPhoto.upsert({
+        where: { id },
+        create: { id, albumId: album.id, url, caption, order: index },
+        update: {},
+      });
+    }
+  }
+
+  for (const [i, question] of [
+    "Who can apply for DIU SEC membership?",
+    "Where are the club labs located?",
+  ].entries()) {
+    await prisma.faq.upsert({
+      where: { id: `seed-faq-${i}` },
       create: {
-        id: `demo-sponsor-${i + 1}`,
-        kind,
-        name: item.name,
-        logoUrl: await savePlaceholder(item.logo),
-        websiteUrl: item.websiteUrl,
-        tier: item.tier,
-        bio: item.bio,
+        id: `seed-faq-${i}`,
+        question,
+        answer:
+          i === 0
+            ? "Any DIU SWE student with a valid XXX-35-XXX ID and an institutional email."
+            : "The SWE labs are on the DIU campus; check the latest notice for the room number.",
         order: i,
       },
       update: {},
     });
   }
 
-  const albumDemo = [
+  const magazineIssueId = "seed-magazine-issue-1";
+  const magazinePdf = await PDFDocument.create();
+  const magazinePage = magazinePdf.addPage([595, 842]);
+  const magazineFont = await magazinePdf.embedFont(StandardFonts.HelveticaBold);
+  magazinePage.drawText("DIU SEC Tech Review - Issue 1", { x: 48, y: 760, size: 24, font: magazineFont });
+  magazinePage.drawText("Stories from the Software Engineering Club.", { x: 48, y: 720, size: 12, font: magazineFont });
+  const magazinePdfUrl = await saveGeneratedFile(await magazinePdf.save(), `${magazineIssueId}.pdf`);
+  await prisma.magazineIssue.upsert({
+    where: { id: magazineIssueId },
+    create: {
+      id: magazineIssueId,
+      number: 1,
+      title: "DIU SEC Tech Review 2026",
+      pdfUrl: magazinePdfUrl,
+      featured: true,
+      publishedAt: new Date("2026-10-15T00:00:00Z"),
+    },
+    update: {},
+  });
+  await prisma.article.upsert({
+    where: { id: "seed-article-1" },
+    create: {
+      id: "seed-article-1",
+      title: "How our CP track prepares for ICPC",
+      body: "Weekly contests, problem reviews and peer mentoring make the CP track a reliable path into competitive programming.\n\nMembers start with fundamentals, then move to regional-level problem sets.",
+      authorName: "Jane Doe",
+      authorEmail: "jane@diu.edu.bd",
+      status: "APPROVED",
+      issueId: magazineIssueId,
+    },
+    update: {},
+  });
+  await prisma.article.upsert({
+    where: { id: "seed-article-2" },
+    create: {
+      id: "seed-article-2",
+      title: "Designing accessible club tools",
+      body: "A short field guide to focus rings, semantic markup and readable contrast for student projects.",
+      authorName: "John Roe",
+      status: "SUBMITTED",
+    },
+    update: {},
+  });
+
+  for (const project of [
     {
-      id: "demo-album-orientation",
-      title: "Orientation 2026",
-      category: "ORIENTATION" as const,
-      logo: "orientation",
-      photos: [
-        { id: "demo-photo-orientation-1", caption: "Welcome session" },
-        { id: "demo-photo-orientation-2", caption: "Club booth" },
-      ],
+      id: "seed-project-cp-tracker",
+      title: "CP Tracker",
+      description: "Track solved problems, contests and weekly progress for the competitive programming track.",
+      githubUrl: "https://github.com/diu-sec/cp-tracker",
+      demoUrl: "https://sec.example/cp-tracker",
+      techStack: ["Next.js", "TypeScript"],
+      contributors: ["Jane Doe", "John Roe"],
+      tags: ["cp", "dashboard"],
+      featured: true,
     },
     {
-      id: "demo-album-tech-fest",
-      title: "Tech Fest 2026",
-      category: "TECH_FEST" as const,
-      logo: "tech-fest",
-      photos: [
-        { id: "demo-photo-tech-fest-1", caption: "Project showcase" },
-        { id: "demo-photo-tech-fest-2", caption: "Award ceremony" },
-      ],
+      id: "seed-project-campus-map",
+      title: "DIU Campus Map",
+      description: "An interactive guide to labs, halls and common spaces for new Software Engineering students.",
+      githubUrl: "https://github.com/diu-sec/campus-map",
+      techStack: ["React", "Tailwind"],
+      contributors: ["John Roe"],
+      tags: ["web", "freshers"],
+      featured: false,
     },
-  ];
-  for (const album of albumDemo) {
-    await prisma.galleryAlbum.upsert({
-      where: { id: album.id },
-      create: { id: album.id, title: album.title, category: album.category, coverUrl: await savePlaceholder(album.logo) },
+  ]) {
+    await prisma.project.upsert({
+      where: { id: project.id },
+      create: { ...project, status: "APPROVED" },
       update: {},
     });
-    for (const [i, photo] of album.photos.entries()) {
-      await prisma.galleryPhoto.upsert({
-        where: { id: photo.id },
-        create: {
-          id: photo.id,
-          albumId: album.id,
-          url: await savePlaceholder(photo.id),
-          caption: photo.caption,
-          order: i,
-        },
-        update: {},
-      });
-    }
   }
 
-  for (const [i, faq] of [
+  for (const entry of [
     {
-      id: "demo-faq-eligibility",
-      question: "Who can join DIU SEC?",
-      answer: "Any DIU student with a valid departmental student ID can apply at /join.",
+      id: "seed-hof-icpc",
+      category: "ICPC" as const,
+      title: "ICPC regional finalists",
+      personName: "Jane Doe",
+      year: 2026,
+      description: "Qualified for the ICPC regional finals from DIU.",
+      verified: true,
     },
     {
-      id: "demo-faq-lab",
-      question: "Where are the club labs?",
-      answer: "Club sessions run in the Department of Software Engineering labs on campus.",
+      id: "seed-hof-gsoc",
+      category: "GSOC" as const,
+      title: "Google Summer of Code contributor",
+      personName: "John Roe",
+      year: 2025,
+      description: "Contributed to an open-source mentoring organisation.",
+      verified: true,
     },
     {
-      id: "demo-faq-events",
-      question: "Do I need to be a member to join events?",
-      answer: "Anyone can reserve a seat; members get early access to workshops and contests.",
+      id: "seed-hof-alumni",
+      category: "ALUMNI" as const,
+      title: "Distinguished alumni spotlight",
+      personName: "Ayesha Rahman",
+      year: 2024,
+      description: "Awaiting verification from the executive panel.",
+      verified: false,
+    },
+  ]) {
+    await prisma.hallOfFameEntry.upsert({ where: { id: entry.id }, create: entry, update: {} });
+  }
+
+  for (const notice of [
+    {
+      id: "seed-notice-contest",
+      title: "Weekly CP contest opens",
+      body: "Registration for this week's contest is open until Thursday evening.",
+      category: "CONTEST" as const,
+      pinned: false,
+      publishAt: new Date("2026-11-25T00:00:00Z"),
     },
     {
-      id: "demo-faq-card",
-      question: "When is my digital member ID card active?",
-      answer: "It is marked pending until an admin approves your application, then it becomes active.",
+      id: "seed-notice-expired",
+      title: "Old committee meeting",
+      body: "This notice is kept to demonstrate the expired-notice filter.",
+      category: "COMMITTEE" as const,
+      pinned: false,
+      publishAt: new Date("2026-10-01T00:00:00Z"),
+      expireAt: new Date("2026-11-01T00:00:00Z"),
     },
     {
-      id: "demo-faq-contact",
-      question: "How can I contact the club?",
-      answer: "Use the form at /contact for membership, event or general questions.",
+      id: "seed-notice-scheduled",
+      title: "Winter workshop schedule",
+      body: "The winter workshop schedule will be published next month.",
+      category: "CAMPUS" as const,
+      pinned: false,
+      publishAt: new Date("2026-12-01T00:00:00Z"),
     },
-  ].entries()) {
-    await prisma.faq.upsert({
-      where: { id: faq.id },
-      create: { id: faq.id, question: faq.question, answer: faq.answer, order: i },
-      update: {},
-    });
+  ]) {
+    await prisma.notice.upsert({ where: { id: notice.id }, create: notice, update: {} });
   }
 }
 
