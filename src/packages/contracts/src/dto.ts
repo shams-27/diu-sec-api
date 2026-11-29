@@ -22,6 +22,33 @@ export interface WingOptionDto {
   name: string;
 }
 
+/** Public home event card; dates are ISO strings. */
+export interface HomeEventDto {
+  id: string;
+  slug: string;
+  title: string;
+  type: "HACKATHON" | "WORKSHOP" | "COURSE";
+  startsAt: string;
+  capacity: number;
+  seatsTaken: number;
+}
+
+/** Public wing card on the home page. */
+export interface HomeWingDto {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+}
+
+/** Public home highlights payload. */
+export interface HomeHighlightsDto {
+  upcoming: HomeEventDto[];
+  wings: HomeWingDto[];
+  nextEvent: HomeEventDto | null;
+  nowIso: string;
+}
+
 /** A-01 dashboard stat card. */
 export interface DashboardCardDto {
   label: string;

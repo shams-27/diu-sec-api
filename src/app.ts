@@ -4,6 +4,7 @@ import { sendError } from "./shared/errors.js";
 import { authRouter } from "./features/auth/router.js";
 import { auditRouter } from "./features/audit/router.js";
 import { accessRouter } from "./features/access/router.js";
+import { homeRouter } from "./features/home/router.js";
 import { adminMembersRouter, membersRouter } from "./features/members/router.js";
 import { adminCommitteeRouter, committeeRouter } from "./features/committee/router.js";
 import { adminWingsRouter, wingsRouter } from "./features/wings/router.js";
@@ -31,6 +32,7 @@ export function createApp(): Express {
     res.status(200).json({ status: "ok" });
   });
   app.use("/api/auth", authRouter);
+  app.use("/api/home", homeRouter);
   app.use("/api/admin/audit", auditRouter);
   app.use("/api/admin/access", accessRouter);
   app.use("/api/members", membersRouter);
