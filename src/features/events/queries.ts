@@ -69,19 +69,9 @@ export function toRegistrationDto(registration: RegistrationSource): dto.Registr
 
 export async function getEvents(tab: "upcoming" | "past" = "upcoming", db: Db = prisma): Promise<dto.EventsPageDto> {
   const now = new Date();
-  // Ongoing events (started, not yet ended) stay Upcoming; Past requires a completed end time.
-  const where = tab === "past"
-    ? { status: "PUBLISHED" as const, endsAt: { lt: now } }
-    : {
-        status: "PUBLISHED" as const,
-        OR: [
-          { startsAt: { gte: now } },
-          { startsAt: { lt: now }, endsAt: null },
-          { startsAt: { lt: now }, endsAt: { gte: now } },
-        ],
-      };
+  // Reference buckets by startsAt only; ongoing events are Past.
   const events = await db.event.findMany({
-    where,
+    where: { status: "PUBLISHED", startsAt: tab === "past" ? { lt: now } : { gte: now } },
     orderBy: { startsAt: tab === "past" ? "desc" : "asc" },
     include: { wing: { select: { name: true } } },
   });

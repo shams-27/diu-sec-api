@@ -5,7 +5,7 @@ vi.mock("../src/shared/db.js", () => {
     user: { findUnique: vi.fn() },
     wing: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
     wingMember: { findUnique: vi.fn(), findFirst: vi.fn(), upsert: vi.fn(), updateMany: vi.fn(), delete: vi.fn() },
-    member: { findUnique: vi.fn() },
+    member: { findUnique: vi.fn(), findMany: vi.fn() },
     auditLog: { create: vi.fn(async () => ({})) },
     $transaction: vi.fn(),
   };
@@ -49,21 +49,21 @@ const lead = {
   wingId: W1,
   memberId: M1,
   role: "LEAD",
-  member: { name: "Ada Lovelace", batch: "C-22" },
+  member: { name: "Ada Lovelace", batch: "C-22", status: "APPROVED" },
 };
 const core = {
   id: "cwm0123456789012345678902",
   wingId: W1,
   memberId: M2,
   role: "CORE",
-  member: { name: "Grace Hopper", batch: null },
+  member: { name: "Grace Hopper", batch: null, status: "APPROVED" },
 };
 const general = {
   id: "cwm0123456789012345678903",
   wingId: W1,
   memberId: M3,
   role: "MEMBER",
-  member: { name: "Linus Torvalds", batch: "C-23" },
+  member: { name: "Linus Torvalds", batch: "C-23", status: "PENDING" },
 };
 
 const roster = [core, general, lead]; // deliberately not in LEAD/CORE/MEMBER order
@@ -75,9 +75,9 @@ const detailA = {
   responsibilities: wingA.responsibilities,
   syllabusUrl: wingA.syllabusUrl,
   roster: [
-    { id: lead.id, memberId: M1, name: "Ada Lovelace", batch: "C-22", role: "LEAD" },
-    { id: core.id, memberId: M2, name: "Grace Hopper", batch: null, role: "CORE" },
-    { id: general.id, memberId: M3, name: "Linus Torvalds", batch: "C-23", role: "MEMBER" },
+    { id: lead.id, memberId: M1, name: "Ada Lovelace", batch: "C-22", status: "APPROVED", role: "LEAD" },
+    { id: core.id, memberId: M2, name: "Grace Hopper", batch: null, status: "APPROVED", role: "CORE" },
+    { id: general.id, memberId: M3, name: "Linus Torvalds", batch: "C-23", status: "PENDING", role: "MEMBER" },
   ],
 };
 
@@ -177,15 +177,34 @@ describe("public wing routes", () => {
 describe("admin wing reads", () => {
   it("GET /api/admin/wings returns full wing DTOs for an admin", async () => {
     vi.mocked(prisma.wing.findMany).mockResolvedValue([{ ...wingA, members: roster }, { ...wingB, members: [] }] as never);
+    vi.mocked(prisma.member.findMany).mockResolvedValue([
+      { id: M1, name: "Ada Lovelace", batch: "C-22" },
+      { id: M2, name: "Grace Hopper", batch: null },
+      { id: M3, name: "Linus Torvalds", batch: "C-23" },
+    ] as never);
     const { server, base } = await listen(createApp());
     try {
       const response = await fetch(`${base}/api/admin/wings`, { headers: { cookie: cookie("SUPER_ADMIN") } });
       expect(response.status).toBe(200);
-      const body = (await response.json()) as { wings: typeof detailA[] };
+      const body = (await response.json()) as {
+        wings: typeof detailA[];
+        members: { id: string; name: string; batch: string | null }[];
+      };
       expect(body.wings).toHaveLength(2);
       expect(body.wings[0]).toEqual(detailA);
       expect(body.wings[1].roster).toEqual([]);
       expect(body.wings[1].syllabusUrl).toBeNull();
+      expect(body.members).toEqual([
+        { id: M1, name: "Ada Lovelace", batch: "C-22" },
+        { id: M2, name: "Grace Hopper", batch: null },
+        { id: M3, name: "Linus Torvalds", batch: "C-23" },
+      ]);
+      expect(prisma.member.findMany).toHaveBeenCalledWith({
+        where: { status: "APPROVED" },
+        select: { id: true, name: true, batch: true },
+        orderBy: { name: "asc" },
+        take: 200,
+      });
     } finally {
       server.close();
     }

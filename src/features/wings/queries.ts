@@ -8,7 +8,7 @@ interface RosterSource {
   id: string;
   memberId: string;
   role: "LEAD" | "CORE" | "MEMBER";
-  member: { name: string; batch: string | null };
+  member: { name: string; batch: string | null; status: "APPROVED" | "PENDING" | "REJECTED" | "REVOKED" };
 }
 
 interface WingSource {
@@ -32,6 +32,7 @@ export function toWingDetail(wing: WingSource): dto.WingDetailDto {
       memberId: entry.memberId,
       name: entry.member.name,
       batch: entry.member.batch,
+      status: entry.member.status,
       role: entry.role,
     }));
   return {
@@ -47,7 +48,7 @@ export function toWingDetail(wing: WingSource): dto.WingDetailDto {
 
 function includeMembers() {
   return {
-    members: { include: { member: { select: { name: true, batch: true } } } },
+    members: { include: { member: { select: { name: true, batch: true, status: true } } } },
   } as const;
 }
 
@@ -58,10 +59,18 @@ export async function getWingBySlug(slug: string, db: Db = prisma): Promise<dto.
 
 /** `wingId` narrows an own-wing read; admins pass null for every wing. */
 export async function getAdminWings(wingId: string | null = null, db: Db = prisma): Promise<dto.WingsPageDto> {
-  const wings = await db.wing.findMany({
-    where: wingId ? { id: wingId } : {},
-    orderBy: { name: "asc" },
-    include: includeMembers(),
-  });
-  return { wings: wings.map(toWingDetail) };
+  const [wings, members] = await Promise.all([
+    db.wing.findMany({
+      where: wingId ? { id: wingId } : {},
+      orderBy: { name: "asc" },
+      include: includeMembers(),
+    }),
+    db.member.findMany({
+      where: { status: "APPROVED", ...(wingId ? { wingPrefId: wingId } : {}) },
+      select: { id: true, name: true, batch: true },
+      orderBy: { name: "asc" },
+      take: 200,
+    }),
+  ]);
+  return { wings: wings.map(toWingDetail), members };
 }

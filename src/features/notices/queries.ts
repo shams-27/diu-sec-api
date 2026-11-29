@@ -40,11 +40,12 @@ export async function getNoticesPage(
     },
     orderBy: [{ pinned: "desc" }, { publishAt: "desc" }],
   });
-  return { notices: notices.map(toNotice) };
+  return { notices: notices.map(toNotice), nowIso: now.toISOString() };
 }
 
 /** Admin list: every notice, same stable ordering as the public page. */
 export async function getAdminNotices(db: Db = prisma): Promise<dto.NoticeAdminDto> {
+  const now = new Date();
   const notices = await db.notice.findMany({ orderBy: [{ pinned: "desc" }, { publishAt: "desc" }] });
-  return { notices: notices.map(toNotice) };
+  return { notices: notices.map(toNotice), nowIso: now.toISOString() };
 }

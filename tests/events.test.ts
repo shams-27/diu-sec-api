@@ -187,14 +187,7 @@ describe("public event reads", () => {
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ events: [eventDto] });
       expect(prisma.event.findMany).toHaveBeenCalledWith({
-        where: {
-          status: "PUBLISHED",
-          OR: [
-            { startsAt: { gte: expect.any(Date) } },
-            { startsAt: { lt: expect.any(Date) }, endsAt: null },
-            { startsAt: { lt: expect.any(Date) }, endsAt: { gte: expect.any(Date) } },
-          ],
-        },
+        where: { status: "PUBLISHED", startsAt: { gte: expect.any(Date) } },
         orderBy: { startsAt: "asc" },
         include: { wing: { select: { name: true } } },
       });
@@ -209,7 +202,7 @@ describe("public event reads", () => {
       const response = await fetch(`${base}/api/events?tab=past`);
       expect(response.status).toBe(200);
       expect(prisma.event.findMany).toHaveBeenCalledWith({
-        where: { status: "PUBLISHED", endsAt: { lt: expect.any(Date) } },
+        where: { status: "PUBLISHED", startsAt: { lt: expect.any(Date) } },
         orderBy: { startsAt: "desc" },
         include: { wing: { select: { name: true } } },
       });
@@ -218,7 +211,7 @@ describe("public event reads", () => {
     }
   });
 
-  it("keeps started-but-ongoing events in Upcoming and only ended events in Past", async () => {
+  it("puts started-but-ongoing events in Past with the reference where shapes", async () => {
     const ongoingRow = {
       ...eventRow,
       id: E2,
@@ -231,21 +224,14 @@ describe("public event reads", () => {
     try {
       const upcoming = await fetch(`${base}/api/events?tab=upcoming`);
       expect(upcoming.status).toBe(200);
-      expect((await upcoming.json()) as { events: { id: string }[] }).toMatchObject({ events: [{ id: E2 }] });
       const upcomingWhere = vi.mocked(prisma.event.findMany).mock.calls[0][0]?.where;
-      expect(upcomingWhere).toMatchObject({
-        status: "PUBLISHED",
-        OR: [
-          { startsAt: { gte: expect.any(Date) } },
-          { startsAt: { lt: expect.any(Date) }, endsAt: null },
-          { startsAt: { lt: expect.any(Date) }, endsAt: { gte: expect.any(Date) } },
-        ],
-      });
+      expect(upcomingWhere).toEqual({ status: "PUBLISHED", startsAt: { gte: expect.any(Date) } });
 
       const past = await fetch(`${base}/api/events?tab=past`);
       expect(past.status).toBe(200);
+      expect((await past.json()) as { events: { id: string }[] }).toMatchObject({ events: [{ id: E2 }] });
       const pastWhere = vi.mocked(prisma.event.findMany).mock.calls[1][0]?.where;
-      expect(pastWhere).toMatchObject({ status: "PUBLISHED", endsAt: { lt: expect.any(Date) } });
+      expect(pastWhere).toEqual({ status: "PUBLISHED", startsAt: { lt: expect.any(Date) } });
     } finally {
       server.close();
     }

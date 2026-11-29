@@ -123,6 +123,7 @@ export interface RosterDto {
   memberId: string;
   name: string;
   batch: string | null;
+  status: "APPROVED" | "PENDING" | "REJECTED" | "REVOKED";
   role: "LEAD" | "CORE" | "MEMBER";
 }
 
@@ -137,9 +138,17 @@ export interface WingDetailDto {
   roster: RosterDto[];
 }
 
+/** Approved member available for a wing lead or roster assignment. */
+export interface EligibleMemberDto {
+  id: string;
+  name: string;
+  batch: string | null;
+}
+
 /** Public wings list payload. */
 export interface WingsPageDto {
   wings: WingDetailDto[];
+  members: EligibleMemberDto[];
 }
 
 /** A-05 event; `seatsTaken` drives the live seat counter. */
@@ -291,9 +300,10 @@ export interface NoticeDto {
   createdAt: string;
 }
 
-/** Admin notice payload. */
+/** Admin notice payload; `nowIso` comes from the server clock so scheduled states match status rendering. */
 export interface NoticeAdminDto {
   notices: NoticeDto[];
+  nowIso: string;
 }
 
 export interface ResourceDto {
