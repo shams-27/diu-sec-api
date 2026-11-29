@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+test-results/
+.env*
+!.env.example
+/uploads/*
+!/uploads/.gitkeep
+*.tsbuildinfo
