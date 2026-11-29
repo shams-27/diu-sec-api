@@ -17,6 +17,7 @@ interface EventSource {
   seatsTaken: number;
   status: dto.EventDto["status"];
   wingId: string | null;
+  wing: { name: string } | null;
 }
 
 interface RegistrationSource {
@@ -49,6 +50,7 @@ export function toEventDto(event: EventSource): dto.EventDto {
     seatsTaken: event.seatsTaken,
     status: event.status,
     wingId: event.wingId,
+    wingName: event.wing?.name ?? null,
   };
 }
 
@@ -81,12 +83,16 @@ export async function getEvents(tab: "upcoming" | "past" = "upcoming", db: Db = 
   const events = await db.event.findMany({
     where,
     orderBy: { startsAt: tab === "past" ? "desc" : "asc" },
+    include: { wing: { select: { name: true } } },
   });
   return { events: events.map(toEventDto) };
 }
 
 export async function getEventBySlug(slug: string, db: Db = prisma): Promise<dto.EventDto | null> {
-  const event = await db.event.findFirst({ where: { slug, status: "PUBLISHED" } });
+  const event = await db.event.findFirst({
+    where: { slug, status: "PUBLISHED" },
+    include: { wing: { select: { name: true } } },
+  });
   return event ? toEventDto(event) : null;
 }
 
@@ -95,12 +101,16 @@ export async function getAdminEvents(wingId: string | null = null, db: Db = pris
   const events = await db.event.findMany({
     where: wingId ? { wingId } : {},
     orderBy: { startsAt: "desc" },
+    include: { wing: { select: { name: true } } },
   });
   return { events: events.map(toEventDto) };
 }
 
 export async function getAdminEventById(id: string, db: Db = prisma): Promise<dto.EventDto | null> {
-  const event = await db.event.findUnique({ where: { id } });
+  const event = await db.event.findUnique({
+    where: { id },
+    include: { wing: { select: { name: true } } },
+  });
   return event ? toEventDto(event) : null;
 }
 

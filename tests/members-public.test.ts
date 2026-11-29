@@ -321,6 +321,52 @@ describe("GET /api/wings", () => {
   });
 });
 
+describe("GET /api/members/public/:memberId", () => {
+  it("returns the card DTO with email, batch and wing name but no phone", async () => {
+    vi.mocked(prisma.member.findUnique).mockResolvedValue({
+      id: "m1",
+      name: "Ada Lovelace",
+      studentId: "221-35-123",
+      email: "ada@diu.edu.bd",
+      batch: "CSE-22",
+      phone: "secret",
+      status: "APPROVED",
+      memberCardNo: "SEC-2026-0001",
+      wingPrefId: "w1",
+      wingPref: { name: "Web & Mobile Development" },
+    } as never);
+
+    const { server, base } = await listen(createApp());
+    try {
+      const response = await fetch(`${base}/api/members/public/m1`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        id: "m1",
+        name: "Ada Lovelace",
+        studentId: "221-35-123",
+        status: "APPROVED",
+        memberCardNo: "SEC-2026-0001",
+        wingPrefId: "w1",
+        email: "ada@diu.edu.bd",
+        batch: "CSE-22",
+        wingName: "Web & Mobile Development",
+      });
+    } finally {
+      server.close();
+    }
+  });
+
+  it("returns 404 for an unknown member", async () => {
+    vi.mocked(prisma.member.findUnique).mockResolvedValue(null);
+    const { server, base } = await listen(createApp());
+    try {
+      expect((await fetch(`${base}/api/members/public/missing`)).status).toBe(404);
+    } finally {
+      server.close();
+    }
+  });
+});
+
 describe("public member queries", () => {
   it("getPublicMember returns only public fields", async () => {
     vi.mocked(prisma.member.findUnique).mockResolvedValue({

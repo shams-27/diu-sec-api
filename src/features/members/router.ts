@@ -8,7 +8,7 @@ import { requireModule, requireUser } from "../../shared/require-user.js";
 import { clientIp } from "../../shared/rate-limit.js";
 import { renderMemberCardPdf, verifyCardToken } from "./card.js";
 import { membersToCsv, reviewMember, type MemberCsvRow } from "./admin.js";
-import { getMemberQueue, getPublicMember, memberWingScope } from "./queries.js";
+import { getMemberQueue, getPublicMember, getPublicMemberCard, memberWingScope } from "./queries.js";
 import { submitMember } from "./service.js";
 
 export const membersRouter = Router();
@@ -28,6 +28,18 @@ membersRouter.post(
       return;
     }
     res.status(201).json(result);
+  }),
+);
+
+// GET /api/members/public/:memberId — card detail; email is the only contact field exposed.
+membersRouter.get(
+  "/public/:memberId",
+  asyncRoute(async (req, res) => {
+    const rawId = req.params.memberId;
+    const id = typeof rawId === "string" ? rawId : "";
+    const member = await getPublicMemberCard(id, prisma);
+    if (!member) throw new HttpError(404, "Member not found");
+    res.status(200).json(member);
   }),
 );
 
@@ -73,9 +85,9 @@ adminMembersRouter.get(
   }),
 );
 
-// GET /api/admin/members/export.csv — CSV; `members` read; wing scope forced; EXPORT audit.
+// GET /api/admin/members/export[.csv] — same audited CSV handler on both URLs.
 adminMembersRouter.get(
-  "/export.csv",
+  ["/export", "/export.csv"],
   asyncRoute(async (req, res) => {
     const actor = await requireUser(req, prisma);
     const parsed = memberFilterSchema.safeParse(req.query);

@@ -35,6 +35,8 @@ export function toVerifyDto(cert: CertSource | null): dto.VerifyDto {
       eventTitle: cert.event?.title ?? null,
       issuedAt: cert.issuedAt.toISOString(),
       pdfUrl: cert.pdfUrl ?? certificateDownloadUrl(cert.certId),
+      revokedAt: cert.revokedAt ? cert.revokedAt.toISOString() : null,
+      revokeReason: cert.revokeReason,
     },
   };
 }

@@ -60,6 +60,7 @@ const eventRow = {
   seatsTaken: 3,
   status: "PUBLISHED",
   wingId: W1,
+  wing: { name: "Web & Mobile Development" },
   createdAt: new Date("2026-11-01T00:00:00Z"),
   updatedAt: new Date("2026-11-01T00:00:00Z"),
 };
@@ -89,6 +90,7 @@ const eventDto: dto.EventDto = {
   seatsTaken: 3,
   status: "PUBLISHED",
   wingId: W1,
+  wingName: "Web & Mobile Development",
 };
 
 const eventInput = {
@@ -194,6 +196,7 @@ describe("public event reads", () => {
           ],
         },
         orderBy: { startsAt: "asc" },
+        include: { wing: { select: { name: true } } },
       });
     } finally {
       server.close();
@@ -208,6 +211,7 @@ describe("public event reads", () => {
       expect(prisma.event.findMany).toHaveBeenCalledWith({
         where: { status: "PUBLISHED", endsAt: { lt: expect.any(Date) } },
         orderBy: { startsAt: "desc" },
+        include: { wing: { select: { name: true } } },
       });
     } finally {
       server.close();
@@ -254,7 +258,10 @@ describe("public event reads", () => {
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual(eventDto);
       expect(prisma.event.findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { slug: eventRow.slug, status: "PUBLISHED" } }),
+        expect.objectContaining({
+          where: { slug: eventRow.slug, status: "PUBLISHED" },
+          include: { wing: { select: { name: true } } },
+        }),
       );
 
       vi.mocked(prisma.event.findFirst).mockResolvedValueOnce(null);
@@ -269,6 +276,26 @@ describe("public event reads", () => {
     try {
       expect((await fetch(`${base}/api/events?tab=other`)).status).toBe(400);
       expect(prisma.event.findMany).not.toHaveBeenCalled();
+    } finally {
+      server.close();
+    }
+  });
+
+  it("returns wingName null on every DTO path when the event has no wing", async () => {
+    const wingless = { ...eventRow, wingId: null, wing: null };
+    vi.mocked(prisma.event.findMany).mockResolvedValue([wingless] as never);
+    vi.mocked(prisma.event.findFirst).mockResolvedValue(wingless as never);
+    vi.mocked(prisma.event.findUnique).mockResolvedValue(wingless as never);
+    const { server, base } = await listen(createApp());
+    try {
+      const list = (await (await fetch(`${base}/api/events`)).json()) as { events: dto.EventDto[] };
+      expect(list.events[0].wingName).toBeNull();
+      const detail = (await (await fetch(`${base}/api/events/${eventRow.slug}`)).json()) as dto.EventDto;
+      expect(detail.wingName).toBeNull();
+      const adminList = (await (await fetch(`${base}/api/admin/events`, { headers: { cookie: cookie("SUPER_ADMIN") } })).json()) as { events: dto.EventDto[] };
+      expect(adminList.events[0].wingName).toBeNull();
+      const adminDetail = (await (await fetch(`${base}/api/admin/events/${E1}`, { headers: { cookie: cookie("SUPER_ADMIN") } })).json()) as dto.EventDto;
+      expect(adminDetail.wingName).toBeNull();
     } finally {
       server.close();
     }
@@ -580,12 +607,16 @@ describe("admin event reads", () => {
       const admin = await fetch(`${base}/api/admin/events`, { headers: { cookie: cookie("SUPER_ADMIN") } });
       expect(admin.status).toBe(200);
       expect(await admin.json()).toEqual({ events: [eventDto] });
-      expect(prisma.event.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: {} }));
+      expect(prisma.event.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: {}, include: { wing: { select: { name: true } } } }),
+      );
 
       asLead(W1);
       const lead = await fetch(`${base}/api/admin/events`, { headers: { cookie: cookie("WING_LEAD", W1) } });
       expect(lead.status).toBe(200);
-      expect(prisma.event.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { wingId: W1 } }));
+      expect(prisma.event.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { wingId: W1 }, include: { wing: { select: { name: true } } } }),
+      );
     } finally {
       server.close();
     }
@@ -597,6 +628,9 @@ describe("admin event reads", () => {
       const detail = await fetch(`${base}/api/admin/events/${E1}`, { headers: { cookie: cookie("SUPER_ADMIN") } });
       expect(detail.status).toBe(200);
       expect(await detail.json()).toEqual(eventDto);
+      expect(prisma.event.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: E1 }, include: { wing: { select: { name: true } } } }),
+      );
 
       const registrations = await fetch(`${base}/api/admin/events/${E1}/registrations`, {
         headers: { cookie: cookie("SUPER_ADMIN") },

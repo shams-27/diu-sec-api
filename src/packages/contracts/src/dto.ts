@@ -15,6 +15,13 @@ export interface MemberPublicDto {
   wingPrefId: string | null;
 }
 
+/** Public card detail; adds only the contact fields the reference ID card renders. */
+export interface MemberCardDto extends MemberPublicDto {
+  email: string;
+  batch: string | null;
+  wingName: string | null;
+}
+
 /** Wing picker option. */
 export interface WingOptionDto {
   id: string;
@@ -149,6 +156,7 @@ export interface EventDto {
   seatsTaken: number;
   status: "DRAFT" | "PUBLISHED" | "ARCHIVED";
   wingId: string | null;
+  wingName: string | null;
 }
 
 /** Public events payload; tab filtering happens in the web page. */
@@ -184,6 +192,8 @@ export interface VerifyDto {
     eventTitle: string | null;
     issuedAt: string;
     pdfUrl: string | null;
+    revokedAt: string | null;
+    revokeReason: string | null;
   };
 }
 

@@ -303,6 +303,24 @@ describe("admin routes", () => {
     }
   });
 
+  it("GET /api/admin/members/export aliases the audited CSV handler", async () => {
+    vi.mocked(prisma.member.findMany).mockResolvedValue([
+      { ...pendingMember, wingPref: { name: "AI/ML" } },
+    ] as never);
+    const { server, base } = await listen(createApp());
+    try {
+      const response = await fetch(`${base}/api/admin/members/export?status=APPROVED`, { headers: { cookie: adminCookie() } });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toContain("text/csv; charset=utf-8");
+      expect((await response.text()).split("\n")[0]).toBe("Student ID,Name,Email,Batch,Wing,Status,Member Card No");
+      const audit = vi.mocked(prisma.auditLog.create).mock.calls[0]?.[0]?.data as Record<string, unknown>;
+      expect(audit.action).toBe("EXPORT");
+      expect(audit.after).toEqual({ rows: 1, status: "APPROVED", wingId: null });
+    } finally {
+      server.close();
+    }
+  });
+
   it("POST /api/admin/members/:id/review rejects an invalid decision with 400", async () => {
     const { server, base } = await listen(createApp());
     try {

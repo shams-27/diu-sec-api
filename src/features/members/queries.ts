@@ -38,6 +38,21 @@ export function toPublicMember(member: {
   };
 }
 
+/** Public card detail for the reference /join/:memberId page; never exposes phone. */
+export async function getPublicMemberCard(id: string, db: Db = prisma): Promise<dto.MemberCardDto | null> {
+  const member = await db.member.findUnique({
+    where: { id },
+    include: { wingPref: { select: { name: true } } },
+  });
+  if (!member) return null;
+  return {
+    ...toPublicMember(member),
+    email: member.email,
+    batch: member.batch,
+    wingName: member.wingPref?.name ?? null,
+  };
+}
+
 // ───────── Admin queue (A-02) ─────────
 
 export type MemberAdminStatus = dto.MemberPublicDto["status"];

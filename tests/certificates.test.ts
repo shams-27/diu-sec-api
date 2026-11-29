@@ -136,6 +136,8 @@ describe("public verify", () => {
           eventTitle: "Hackathon",
           issuedAt: ISSUED.toISOString(),
           pdfUrl: "/uploads/cert.pdf",
+          revokedAt: null,
+          revokeReason: null,
         },
       });
     } finally { server.close(); }
@@ -151,11 +153,14 @@ describe("public verify", () => {
     } finally { server.close(); }
   });
 
-  it("returns REVOKED with a working PDF download link even when the stored file is gone", async () => {
+  it("returns REVOKED with revoke metadata and a working PDF download link even when the stored file is gone", async () => {
+    const revokedAt = new Date("2026-11-28T10:00:00Z");
     vi.mocked(prisma.certificate.findUnique).mockResolvedValue({
       ...certRow,
       status: "REVOKED",
       pdfUrl: null,
+      revokedAt,
+      revokeReason: "Duplicate",
     } as never);
     const { server, base } = await listen(createApp());
     try {
@@ -163,10 +168,12 @@ describe("public verify", () => {
       expect(response.status).toBe(200);
       const body = (await response.json()) as {
         status: string;
-        certificate?: { pdfUrl: string | null };
+        certificate?: { pdfUrl: string | null; revokedAt: string | null; revokeReason: string | null };
       };
       expect(body.status).toBe("REVOKED");
       expect(body.certificate?.pdfUrl).toBe(`/api/certificates/${CERT_ID}/pdf`);
+      expect(body.certificate?.revokedAt).toBe(revokedAt.toISOString());
+      expect(body.certificate?.revokeReason).toBe("Duplicate");
     } finally { server.close(); }
   });
 
