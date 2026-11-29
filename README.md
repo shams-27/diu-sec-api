@@ -17,5 +17,3 @@ Apply migrations with `pnpm prisma migrate dev` when a database is available. Th
 `@diu-sec/contracts` is a local `file:./src/packages/contracts` dependency; `diu-sec-web` consumes the same package as a sibling repo. This keeps one validator source across the two repos.
 
 Commands: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`.
-
-Bootstrap repos are local only: no remote or commit is part of this bootstrap.

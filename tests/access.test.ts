@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../src/shared/db.js", () => {
@@ -219,6 +220,21 @@ describe("PATCH /api/admin/access/:id", () => {
       expect(response.status).toBe(400);
       expect(prisma.$transaction).not.toHaveBeenCalled();
       expect(prisma.user.update).not.toHaveBeenCalled();
+      expect(prisma.auditLog.create).not.toHaveBeenCalled();
+    } finally {
+      server.close();
+    }
+  });
+
+  it("maps a serialization conflict to a retryable 409 without auditing", async () => {
+    vi.mocked(prisma.user.update).mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError("serialization", { code: "P2034", clientVersion: "6" }),
+    );
+    const { server, base } = await listen();
+    try {
+      const response = await patch(base, U2, { role: "GENERAL_SECRETARY", wingId: W1 });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({ error: "Role change conflicted with another request; please retry." });
       expect(prisma.auditLog.create).not.toHaveBeenCalled();
     } finally {
       server.close();
